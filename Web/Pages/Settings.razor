@@ -1,0 +1,140 @@
+@page "/easy-ammunition"
+@layout EasyAmmunition.Web.Layouts.MainLayout
+@using MudBlazor.Utilities
+@inject ConfigService ConfigService
+@inject IDialogService DialogService
+
+<MudContainer MaxWidth="MaxWidth.Medium">
+    <MudExpansionPanels MultiExpansion="true">
+
+        @* General *@
+        <MudExpansionPanel Text="General" Expanded="true">
+            <MudStack Spacing="1" Class="pa-2">
+                <MudSwitch @bind-Value="Config.General.Enabled"
+                           Label="Enabled"
+                           Color="Color.Primary" />
+                <MudText Typo="Typo.body2" Class="mb-3" Style="color: var(--mud-palette-text-secondary);">
+                    Enable or disable the mod entirely.
+                </MudText>
+
+                <MudSwitch @bind-Value="Config.General.Debug"
+                           Label="Debug Logging"
+                           Color="Color.Primary" />
+                <MudText Typo="Typo.body2" Style="color: var(--mud-palette-text-secondary);">
+                    Log the colour assigned to each type of ammunition to the server console.
+                </MudText>
+            </MudStack>
+        </MudExpansionPanel>
+
+        @* Penetration Tiers *@
+        <MudExpansionPanel Text="Penetration Tiers" Expanded="true">
+            <MudStack Spacing="2" Class="pa-2">
+                <MudText Typo="Typo.body2" Style="color: var(--mud-palette-text-secondary);">
+                    Ammunition is coloured by the first tier that contains its penetration value, blending from the
+                    start colour at the minimum to the end colour at the maximum. Ammunition outside every tier keeps
+                    its original colour.
+                </MudText>
+
+                @foreach (var (tier, index) in Config.Penetration.Select((t, i) => (t, i)))
+                {
+                    <MudPaper Class="pa-3" Elevation="0" Outlined="true">
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                            <div style="@GetPreviewStyle(tier)"></div>
+
+                            <MudNumericField @bind-Value="tier.Range.Min"
+                                             Label="Min Penetration"
+                                             Variant="Variant.Outlined"
+                                             Immediate="true"
+                                             Min="0" Step="1" />
+                            <MudNumericField @bind-Value="tier.Range.Max"
+                                             Label="Max Penetration"
+                                             Variant="Variant.Outlined"
+                                             Immediate="true"
+                                             Min="0" Step="1" />
+
+                            <MudColorPicker Value="@ToMudColor(tier.Colour.High)"
+                                            ValueChanged="@(colour => tier.Colour.High = ToHex(colour))"
+                                            Label="Start Colour"
+                                            Variant="Variant.Outlined"
+                                            ShowAlpha="false"
+                                            ColorPickerMode="ColorPickerMode.HEX" />
+                            <MudColorPicker Value="@ToMudColor(tier.Colour.Low)"
+                                            ValueChanged="@(colour => tier.Colour.Low = ToHex(colour))"
+                                            Label="End Colour"
+                                            Variant="Variant.Outlined"
+                                            ShowAlpha="false"
+                                            ColorPickerMode="ColorPickerMode.HEX" />
+
+                            <MudIconButton Icon="@Icons.Material.Filled.Delete"
+                                           Color="Color.Error"
+                                           Size="Size.Small"
+                                           OnClick="() => ConfirmRemoveTier(index)" />
+                        </MudStack>
+                    </MudPaper>
+                }
+
+                <MudButton Variant="Variant.Outlined"
+                           Color="Color.Primary"
+                           StartIcon="@Icons.Material.Filled.Add"
+                           OnClick="AddTier"
+                           Size="Size.Small">
+                    Add Tier
+                </MudButton>
+            </MudStack>
+        </MudExpansionPanel>
+
+    </MudExpansionPanels>
+</MudContainer>
+
+@code {
+    private const string FallbackColour = "#000000";
+
+    private ModConfig Config => ConfigService.Config;
+
+    private void AddTier()
+    {
+        Config.Penetration.Add(new PenetrationConfig());
+    }
+
+    private async Task ConfirmRemoveTier(int index)
+    {
+        if (index < 0 || index >= Config.Penetration.Count)
+        {
+            return;
+        }
+
+        var result = await DialogService.ShowMessageBoxAsync(
+            "Remove Tier",
+            $"Remove tier {index + 1}?",
+            yesText: "Remove", cancelText: "Cancel");
+
+        if (result == true)
+        {
+            Config.Penetration.RemoveAt(index);
+        }
+    }
+
+    private static string GetPreviewStyle(PenetrationConfig tier)
+    {
+        var start = ToHex(ToMudColor(tier.Colour.High));
+        var end = ToHex(ToMudColor(tier.Colour.Low));
+        return $"width: 48px; height: 48px; flex-shrink: 0; border-radius: 4px; background: linear-gradient(to right, {start}, {end});";
+    }
+
+    private static MudColor ToMudColor(string hex)
+    {
+        try
+        {
+            return new MudColor(hex);
+        }
+        catch (Exception)
+        {
+            return new MudColor(FallbackColour);
+        }
+    }
+
+    private static string ToHex(MudColor? colour)
+    {
+        return colour?.ToString(MudColorOutputFormats.Hex).ToUpperInvariant() ?? FallbackColour;
+    }
+}

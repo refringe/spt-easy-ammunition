@@ -8,28 +8,32 @@ This mod requires [Color Converter API](https://hub.sp-tarkov.com/files/file/150
 
 **Vanilla:**
 
-![Before Mod](https://raw.githubusercontent.com/refringe/EasyAmmunition/master/images/Vanilla.png)
+![Before Mod](https://raw.githubusercontent.com/refringe/spt-easy-ammunition/master/images/Vanilla.png)
 
 **Easy Ammunition:**
 
-![With Color Converter API](https://raw.githubusercontent.com/refringe/EasyAmmunition/master/images/ColorConverter.png)
+![With Color Converter API](https://raw.githubusercontent.com/refringe/spt-easy-ammunition/master/images/ColorConverter.png)
 
-_All background colours and penetration values can be adjusted._
+## Features:
 
-# To install:
+- Colours the background of ammunition based on its penetration value.
+- Penetration tiers and their colours can be added, removed, and adjusted.
+- Web-based configuration UI.
+
+## To Install:
 
 1. Install [Color Converter API](https://hub.sp-tarkov.com/files/file/1509-color-converter-api/).
 2. Decompress the contents of the download into your root SPT directory.
-3. Optionally, open the `SPT/user/mods/Refringe-EasyAmmunition/config.json` file to adjust configuration.
-4. Let me know what you think.
+3. Configure the mod using the web UI at `http://<server-address>/easy-ammunition` (requires the SPT server to be running), or edit `SPT_Runtime/user/mods/Refringe-EasyAmmunition/config.json` directly.
 
-If you experience any problems, please [submit a detailed bug report](https://github.com/refringe/EasyAmmunition/issues).
+If you experience any problems, please [submit a detailed bug report](https://github.com/refringe/spt-easy-ammunition/issues).
 
-# To Build Locally:
+## To Build Locally:
 
-This project is built with [.NET 9.0](https://dotnet.microsoft.com/).
+This project is built with the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0).
+
+To build the project locally:
 
 1. Clone the repository.
-2. Run `dotnet build -c Release` from the project directory.
-3. The build produces `bin/Release/Refringe-EasyAmmunition.zip`.
-4. Extract the zip into your root SPT directory.
+2. Run `dotnet build -c Release` in the project root.
+3. The distributable zip will be created at `bin/Release/dist/Refringe-EasyAmmunition.zip`.

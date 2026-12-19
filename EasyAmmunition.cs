@@ -1,59 +1,74 @@
-using System.Reflection;
 using EasyAmmunition.Models;
+using EasyAmmunition.Services;
+using SPTarkov.Common.Models.Logging;
 using SPTarkov.DI.Annotations;
 using SPTarkov.Server.Core.DI;
-using SPTarkov.Server.Core.Helpers;
-using SPTarkov.Server.Core.Models.Utils;
+using SPTarkov.Server.Core.Helpers.Server;
+using SPTarkov.Server.Core.Models.Common;
+using SPTarkov.Server.Core.Models.Enums;
 using SPTarkov.Server.Core.Models.Spt.Mod;
-using SPTarkov.Server.Core.Services;
+using SPTarkov.Server.Core.Models.Spt.Tables;
+using SPTarkov.Server.Core.Services.Items;
+using SPTarkov.Server.Web;
 
 namespace EasyAmmunition;
 
-public record ModMetadata : AbstractModMetadata
+public record ModMetadata : IModMetadata, IModBlazorMetadata
 {
-    public override string ModGuid { get; init; } = "com.refringe.easyammunition";
-    public override string Name { get; init; } = "EasyAmmunition";
-    public override string Author { get; init; } = "Refringe";
-    public override List<string>? Contributors { get; init; }
-    public override SemanticVersioning.Version Version { get; init; } = new("2.0.0");
-    public override SemanticVersioning.Range SptVersion { get; init; } = new("~4.0.0");
-    
-    public override List<string>? Incompatibilities { get; init; }
-    public override Dictionary<string, SemanticVersioning.Range>? ModDependencies { get; init; }
-    public override string? Url { get; init; } = "https://github.com/refringe/EasyAmmunition";
-    public override bool? IsBundleMod { get; init; }
-    public override string License { get; init; } = "MIT";
+    public string ModGuid { get; init; } = "com.refringe.easyammunition";
+    public string Name { get; init; } = "EasyAmmunition";
+    public string Author { get; init; } = "Refringe";
+    public List<string>? Contributors { get; init; }
+    public SemanticVersioning.Version Version { get; init; } = new("2.1.0");
+    public SemanticVersioning.Range SptVersion { get; init; } = new("~4.1.0");
+    public bool HasPrepatcher { get; init; }
+
+    public List<string>? Incompatibilities { get; init; }
+    public Dictionary<string, SemanticVersioning.Range>? ModDependencies { get; init; }
+    public string? Url { get; init; } = "https://github.com/refringe/spt-easy-ammunition";
+    public string License { get; init; } = "MIT";
+
+    public string? WWWRootUrl { get; init; }
+    public string? HomePage { get; init; } = "/easy-ammunition";
+    public string? HomePageDescription { get; init; } = "Configure ammunition background colours.";
 }
 
-[Injectable(TypePriority = OnLoadOrder.PostDBModLoader + 1)]
-public class EasyAmmunition(ISptLogger<EasyAmmunition> logger, DatabaseService databaseService, ItemBaseClassService itemBaseClassService, ModHelper modHelper) : IOnLoad
+[Injectable(InjectionType.Singleton, TypePriority = OnLoadOrder.SaveCallbacks - 1)]
+public class EasyAmmunitionPlugin(
+    ISptLogger<EasyAmmunitionPlugin> logger,
+    TemplateTable templateTable,
+    ItemBaseClassService itemBaseClassService,
+    ConfigService configService,
+    HttpServerHelper httpServerHelper
+) : IOnLoad
 {
-    public Task OnLoad()
-    {
-        var pathToMod = modHelper.GetAbsolutePathToModFolder(Assembly.GetExecutingAssembly());
-        Configuration config;
-        try
-        {
-            config = modHelper.GetJsonDataFromFile<Configuration>(pathToMod, "config.json");
-        }
-        catch (Exception ex)
-        {
-            logger.Error($"[EasyAmmunition] Failed to load configuration: {ex.Message}");
-            return Task.CompletedTask;
-        }
+    private readonly Dictionary<MongoId, string?> _originalColours = [];
 
+    public Task OnLoadAsync(CancellationToken cancellationToken)
+    {
+        ApplyConfig();
+
+        var backendUrl = httpServerHelper.GetBackendUrl().Replace("://0.0.0.0", "://127.0.0.1");
+        logger.Info($"[EasyAmmunition] Web config: {backendUrl}/easy-ammunition");
+
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Restores the original ammunition colours, then applies the current in-memory config.</summary>
+    public void ApplyConfig()
+    {
+        RestoreOriginalColours();
+
+        var config = configService.Config;
         if (!config.General.Enabled)
         {
-            logger.Warning("[EasyAmmunition] Easy Ammunition is disabled in the configuration.");
-            return Task.CompletedTask;
+            logger.Warning("[EasyAmmunition] Mod is disabled in the configuration file.");
+            return;
         }
 
-        var items = databaseService.GetItems();
-        var changeCount = 0;
-
-        foreach (var (id, item) in items)
+        foreach (var (id, item) in templateTable.Items)
         {
-            if (item.Properties is null)
+            if (item.Properties?.PenetrationPower is not { } penetration)
             {
                 continue;
             }
@@ -68,35 +83,42 @@ public class EasyAmmunition(ISptLogger<EasyAmmunition> logger, DatabaseService d
                 continue;
             }
 
-            if (item.Properties.PenetrationPower is null)
-            {
-                continue;
-            }
-
             if (item.Name?.StartsWith("shrapnel") == true)
             {
                 continue;
             }
 
-            var penetration = item.Properties.PenetrationPower.Value;
             var colour = ResolveBackgroundColour(penetration, config.Penetration);
-
             if (colour is null)
             {
                 continue;
             }
 
+            _originalColours[id] = item.Properties.BackgroundColor;
             item.Properties.BackgroundColor = colour;
-            changeCount++;
 
             if (config.General.Debug)
             {
-                logger.Debug($"[EasyAmmunition] Ammo {item.Name} (pen {penetration}) -> {colour}");
+                logger.Info($"[EasyAmmunition] Ammo {item.Name} (pen {penetration}) -> {colour}");
             }
         }
 
-        logger.Success($"[EasyAmmunition] Adjusted the background colour of {changeCount} types of ammunition.");
-        return Task.CompletedTask;
+        logger.Success(
+            $"[EasyAmmunition] Adjusted the background colour of {_originalColours.Count} types of ammunition."
+        );
+    }
+
+    private void RestoreOriginalColours()
+    {
+        foreach (var (id, colour) in _originalColours)
+        {
+            if (templateTable.Items.TryGetValue(id, out var item) && item.Properties is not null)
+            {
+                item.Properties.BackgroundColor = colour;
+            }
+        }
+
+        _originalColours.Clear();
     }
 
     private static string? ResolveBackgroundColour(int penetration, List<PenetrationConfig> configs)
@@ -135,10 +157,6 @@ public class EasyAmmunition(ISptLogger<EasyAmmunition> logger, DatabaseService d
             h = $"{h[0]}{h[0]}{h[1]}{h[1]}{h[2]}{h[2]}";
         }
 
-        return (
-            Convert.ToInt32(h[..2], 16),
-            Convert.ToInt32(h[2..4], 16),
-            Convert.ToInt32(h[4..6], 16)
-        );
+        return (Convert.ToInt32(h[..2], 16), Convert.ToInt32(h[2..4], 16), Convert.ToInt32(h[4..6], 16));
     }
 }
